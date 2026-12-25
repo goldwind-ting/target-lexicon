@@ -48,8 +48,17 @@ fn main() {
         env::var_os("OUT_DIR").expect("The OUT_DIR environment variable must be set"),
     );
     let target = env::var("TARGET").expect("The TARGET environment variable must be set");
-    let triple =
-        Triple::from_str(&target).unwrap_or_else(|_| panic!("Invalid target name: '{}'", target));
+    // daoOS: the kernel's custom target spec is named `x86_64_DaoOS`, which is
+    // not a triple, so `Triple::from_str` rejects it and upstream panics here
+    // (target-lexicon 0.13.6, build.rs:51-52). The kernel is a freestanding
+    // build of `CARGO_CFG_TARGET_ARCH` with no operating system, which is what
+    // `<arch>-unknown-none` spells, so fall back to that instead.
+    let triple = Triple::from_str(&target).unwrap_or_else(|_| {
+        let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_else(|_| "x86_64".to_string());
+        let fallback = format!("{arch}-unknown-none");
+        println!("cargo:warning=target-lexicon: '{target}' is not a triple; assuming {fallback}");
+        Triple::from_str(&fallback).expect("the fallback triple is valid")
+    });
     let out = File::create(out_dir.join("host.rs")).expect("error creating host.rs");
     write_host_rs(out, triple).expect("error writing host.rs");
     if using_1_40() {
